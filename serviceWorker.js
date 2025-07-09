@@ -26,7 +26,7 @@ async function isJustAmazonEnabled() {
 }
 
 function isAmazonQueryURL(url){
-  return url?.indexOf("://www.amazon.co.jp/s") != -1 && url?.indexOf("k=") != -1;
+  return url?.indexOf("://www.amazon.co.jp/s") != -1 && url?.indexOf("k=") != -1 && url?.indexOf("://www.amazon.co.jp/store") == -1;
 }
 function isJustAmazonURL(url){
   return url?.indexOf(magicWord) != -1;
