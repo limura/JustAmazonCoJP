@@ -26,7 +26,13 @@ async function isJustAmazonEnabled() {
 }
 
 function isAmazonQueryURL(url){
-  return url?.indexOf("://www.amazon.co.jp/s") != -1 && url?.indexOf("k=") != -1 && url?.indexOf("://www.amazon.co.jp/store") == -1;
+  // Amazon Haul (bazaar) の検索結果 (/s?...&i=bazaar) はこの拡張の対象外にします。
+  // 対象にすると Haul を開くたびに直販フィルタが ON になってしまうためです。
+  return url?.indexOf("://www.amazon.co.jp/s") != -1 && url?.indexOf("k=") != -1 && url?.indexOf("://www.amazon.co.jp/store") == -1 && url?.indexOf("i=bazaar") == -1;
+}
+function isAmazonHaulURL(url){
+  // Amazon Haul の検索結果ページかどうか。ここでは拡張を動作させず、動いていないことが分かるアイコンにします。
+  return url?.indexOf("://www.amazon.co.jp/s") != -1 && url?.indexOf("i=bazaar") != -1 && url?.indexOf("://www.amazon.co.jp/store") == -1;
 }
 function isJustAmazonURL(url){
   return url?.indexOf(magicWord) != -1;
@@ -57,6 +63,17 @@ function setDisableIcon(tabId){
   chrome.action.setTitle({
     tabId: tabId,
     title: "検索結果をAmazon.co.jpで販売されているものだけに変更する"
+  });
+}
+function setHaulIcon(tabId){
+  // Amazon Haul では動作しないことが分かるように、業者アイコン(灰色・無効)にします。
+  chrome.action.setIcon({
+    path: "icon/AnyCustomer32.png",
+    tabId: tabId,
+  });
+  chrome.action.setTitle({
+    tabId: tabId,
+    title: "Amazon Haul の検索結果ではこの拡張は動作しません"
   });
 }
 
@@ -156,6 +173,13 @@ chrome.action.onClicked.addListener(ToggleJustAmazon);
 async function updateAppIconStatus(tabId) {
   chrome.tabs.get(tabId, async function(tab){
     var targetURL = tab.url;
+    if(isAmazonHaulURL(targetURL)){
+      // Amazon Haul のページ。業者アイコンにしてボタンを無効化(灰色)し、動作していないことを示します。
+      // 全タブ共通の declarativeNetRequest ルールセットには触れずに抜けます。
+      setHaulIcon(tabId);
+      disableActionButton(tabId);
+      return;
+    }
     if(!isAmazonQueryURL(targetURL)){
       disableActionButton(tabId);
       return;

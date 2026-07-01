@@ -1,9 +1,10 @@
 [
     {
         "id": 100,
+        "priority": 1,
         "condition": {
             "domains": ["www.amazon.co.jp"],
-            "regexFilter": "/s.*[?&]k=",
+            "regexFilter": "/s\\?(.*&)?k=",
             "resourceTypes": ["main_frame"]
         },
         "action": {
@@ -20,6 +21,18 @@
                     }
                 }
             }
+        }
+    },
+    {
+        "id": 101,
+        "priority": 2,
+        "condition": {
+            "domains": ["www.amazon.co.jp"],
+            "regexFilter": "/s\\?(.*&)?i=bazaar",
+            "resourceTypes": ["main_frame"]
+        },
+        "action": {
+            "type": "allow"
         }
     }
 ]
