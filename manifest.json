@@ -19,8 +19,7 @@
   },
   "permissions": [
     "tabs",
-    "declarativeNetRequest",
-    "offscreen"
+    "declarativeNetRequest"
   ],
   "host_permissions": [
     "*://www.amazon.co.jp/s*"
@@ -31,11 +30,6 @@
         "id": "enableRule",
         "enabled": true,
         "path": "enableRule.js"
-      },
-      {
-        "id": "disableRule",
-        "enabled": false,
-        "path": "disableRule.js"
       }
     ]
   }
