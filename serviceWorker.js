@@ -1,42 +1,17 @@
-//var magicWord = "&emi=AN1VRQENFRJN5";
-var magicWord = "&rh=p_6%3AAN1VRQENFRJN5";
-var tabIdToJustAmazonStatus = {};
+const sellerFilter = "p_6:AN1VRQENFRJN5";
 
-function getEnabledRulesetsAsync() {
-  return new Promise((resolve, reject) => {
-    chrome.declarativeNetRequest.getEnabledRulesets((rulesetIds) => {
-      if (chrome.runtime.lastError) {
-        reject(chrome.runtime.lastError);
-      } else {
-        resolve(rulesetIds);
-      }
-    });
-  });
-}
+const marketplaceAllowId = 200;
+const marketplaceRemoveFilterId = 201;
+let marketplaceRuleUpdate = Promise.resolve();
 
-async function isJustAmazonEnabled() {
-  try {
-    const rulesets = await getEnabledRulesetsAsync();
-    const enableRulePresent = rulesets.some(rule => rule.includes("enableRule"));
-    return enableRulePresent;
-  } catch (error) {
-    console.error('Error:', error);
-    return false; // エラーが発生した場合はfalseを返す
+function amazonSearchParams(url) {
+  const parsed = URL.canParse(url) ? new URL(url) : null;
+  if(parsed?.hostname === "www.amazon.co.jp" && parsed.pathname === "/s"){
+    return parsed.searchParams;
   }
+  return null;
 }
 
-function isAmazonQueryURL(url){
-  // Amazon Haul (bazaar) の検索結果 (/s?...&i=bazaar) はこの拡張の対象外にします。
-  // 対象にすると Haul を開くたびに直販フィルタが ON になってしまうためです。
-  return url?.indexOf("://www.amazon.co.jp/s") != -1 && url?.indexOf("k=") != -1 && url?.indexOf("://www.amazon.co.jp/store") == -1 && url?.indexOf("i=bazaar") == -1;
-}
-function isAmazonHaulURL(url){
-  // Amazon Haul の検索結果ページかどうか。ここでは拡張を動作させず、動いていないことが分かるアイコンにします。
-  return url?.indexOf("://www.amazon.co.jp/s") != -1 && url?.indexOf("i=bazaar") != -1 && url?.indexOf("://www.amazon.co.jp/store") == -1;
-}
-function isJustAmazonURL(url){
-  return url?.indexOf(magicWord) != -1;
-}
 
 function enableActionButton(tabId){
   chrome.action.enable(tabId);
@@ -77,136 +52,102 @@ function setHaulIcon(tabId){
   });
 }
 
-function enableJustAmazon(tabId){
-  chrome.declarativeNetRequest.updateEnabledRulesets(
-    {
-      disableRulesetIds: ["disableRule"],
-      enableRulesetIds: ["enableRule"],
-    }
-  );
-}
-function disableJustAmazon(tabId){
-  chrome.declarativeNetRequest.updateEnabledRulesets(
-    {
-      disableRulesetIds: ["enableRule"],
-      enableRulesetIds: ["disableRule"],
-    }
-  );
-}
-
-// https://developer.chrome.com/docs/extensions/reference/api/offscreen?hl=ja のものをそのまま使います
-let offScreenDocumentCreating; // A global promise to avoid concurrency issues
-async function setupOffscreenDocument(path) {
-  // Check all windows controlled by the service worker to see if one
-  // of them is the offscreen document with the given path
-  const offscreenUrl = chrome.runtime.getURL(path);
-  const existingContexts = await chrome.runtime.getContexts({
-    contextTypes: ['OFFSCREEN_DOCUMENT'],
-    documentUrls: [offscreenUrl]
+async function marketplaceTabs() {
+  const [rule] = await chrome.declarativeNetRequest.getSessionRules({
+    ruleIds: [marketplaceAllowId],
   });
-
-  if (existingContexts.length > 0) {
-    return;
-  }
-
-  // create offscreen document
-  if (offScreenDocumentCreating) {
-    await offScreenDocumentCreating;
-  } else {
-    offScreenDocumentCreating = chrome.offscreen.createDocument({
-      url: path,
-      reasons: ['WORKERS'],
-      justification: "個々のタブでの ON/OFF 状態を一時的に保存するために使います。\n具体的には、ブラウザを再起動すると消えるようにするために offscreen 側でタブのON/OFF状態を保存します(以前の background.js の代わりとして用います)。",
-    });
-    await offScreenDocumentCreating;
-    offScreenDocumentCreating = null;
-  }
+  return rule?.condition.tabIds ?? [];
 }
 
-function sendToStateKeeper(message) {
-  return new Promise((resolve, reject) => {
-    chrome.runtime.sendMessage(message, (response) => {
-      if (chrome.runtime.lastError) {
-        reject(chrome.runtime.lastError);
-      }else{
-        resolve(response);
-      }
+function setMarketplaceTab(tabId, showMarketplace) {
+  // 追加・削除が重なっても、直前の更新が確定したタブ一覧から変更します。
+  const update = marketplaceRuleUpdate.then(async () => {
+    const tabIds = new Set(await marketplaceTabs());
+    if(tabIds.has(tabId) === showMarketplace){
+      return;
+    }
+    if(showMarketplace){
+      tabIds.add(tabId);
+    } else {
+      tabIds.delete(tabId);
+    }
+    const condition = {
+      tabIds: [...tabIds],
+      resourceTypes: ["main_frame"],
+    };
+    await chrome.declarativeNetRequest.updateSessionRules({
+      removeRuleIds: [marketplaceAllowId, marketplaceRemoveFilterId],
+      addRules: tabIds.size ? [
+        {
+          id: marketplaceAllowId,
+          priority: 2,
+          condition: {
+            ...condition,
+            regexFilter: "^https?://www\\.amazon\\.co\\.jp/s\\?([^#]*&)?k=",
+          },
+          action: {type: "allow"},
+        },
+        {
+          id: marketplaceRemoveFilterId,
+          priority: 3,
+          condition: {
+            ...condition,
+            regexFilter: "^https?://www\\.amazon\\.co\\.jp/s\\?([^#]*&)?rh=p_6%3AAN1VRQENFRJN5(&|$)",
+          },
+          action: {
+            type: "redirect",
+            redirect: {transform: {queryTransform: {removeParams: ["rh"]}}},
+          },
+        },
+      ] : [],
     });
   });
+  marketplaceRuleUpdate = update.catch(() => {});
+  return update;
 }
 
-let stateKeeperHtmlPath = "tabStateKeeper.html";
-async function saveState(tabId, state) {
-  await setupOffscreenDocument(stateKeeperHtmlPath);
-  await sendToStateKeeper({type: "save", key: tabId, value: state});
-}
-async function loadState(tabId) {
-  await setupOffscreenDocument(stateKeeperHtmlPath);
-  try {
-    let response = await sendToStateKeeper({type: "load", key: tabId});
-    return response;
-  }catch(error){
-    console.log("JACP: load got error:", error);
-  }
-  return undefined;
-}
 
-async function ToggleJustAmazon(tab) {
-  var currentURL = tab.url;
-  if(!isAmazonQueryURL(currentURL)){
+async function toggleJustAmazon(tab) {
+  const params = amazonSearchParams(tab.url);
+  if(!params?.has("k") || params.getAll("i").includes("bazaar")){
     return;
   }
-  // state としては、「JustAmazonが無効の場合が True」です。
-  // 初期値は undefined で False であるので、初期値が得られた場合に「JustAmazonが有効」と判定させるためです。
-  if(isJustAmazonURL(currentURL)){
-    await saveState(tab.id, true);
-    disableJustAmazon(tab.id);
-  }else{
-    await saveState(tab.id, false);
-    enableJustAmazon(tab.id);
-  }
-  chrome.tabs.reload(tab.Id);
+  await setMarketplaceTab(tab.id, params.get("rh") === sellerFilter);
+  await chrome.tabs.reload(tab.id);
 }
-
-chrome.action.onClicked.addListener(ToggleJustAmazon);
 
 async function updateAppIconStatus(tabId) {
-  chrome.tabs.get(tabId, async function(tab){
-    var targetURL = tab.url;
-    if(isAmazonHaulURL(targetURL)){
-      // Amazon Haul のページ。業者アイコンにしてボタンを無効化(灰色)し、動作していないことを示します。
-      // 全タブ共通の declarativeNetRequest ルールセットには触れずに抜けます。
-      setHaulIcon(tabId);
-      disableActionButton(tabId);
-      return;
-    }
-    if(!isAmazonQueryURL(targetURL)){
-      disableActionButton(tabId);
-      return;
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if(!tab){
+    return;
+  }
+  const params = amazonSearchParams(tab.url);
+  if(params?.getAll("i").includes("bazaar")){
+    setHaulIcon(tabId);
+    disableActionButton(tabId);
+  } else if(params?.has("k")){
+    if((await marketplaceTabs()).includes(tabId)){
+      setDisableIcon(tabId);
+    } else {
+      setEnableIcon(tabId);
     }
     enableActionButton(tabId);
-    let tabState = await loadState(tabId);
-    if(!tabState) { // state としては、「JustAmazonが無効の場合が True」なので、!tabState であれば Enable にする方向で作業します。
-      setEnableIcon(tabId);
-      enableJustAmazon(tabId);
-      let isEnabled = isJustAmazonURL(targetURL);
-      if(!isEnabled) {
-        chrome.tabs.reload(tab.Id);
-      }
-    }else{
-      setDisableIcon(tabId);
-      disableJustAmazon(tabId);
-      let isEnabled = isJustAmazonURL(targetURL);
-      if(isEnabled) {
-        chrome.tabs.reload(tab.Id);
-      }
-    }
-  });
+  } else {
+    disableActionButton(tabId);
+  }
 }
 
-chrome.tabs.onActivated.addListener(({ tabId }) => {
-  updateAppIconStatus(tabId);
+chrome.action.onClicked.addListener((tab) => {
+  toggleJustAmazon(tab).catch(console.error);
 });
-chrome.tabs.onUpdated.addListener(function(tabId){
-  updateAppIconStatus(tabId);
+chrome.tabs.onActivated.addListener(({tabId}) => {
+  updateAppIconStatus(tabId).catch(console.error);
+});
+chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+  if(changeInfo.url || changeInfo.status === "complete"){
+    updateAppIconStatus(tabId).catch(console.error);
+  }
+});
+chrome.tabs.onRemoved.addListener((tabId) => {
+  setMarketplaceTab(tabId, false).catch(console.error);
 });

@@ -3,8 +3,7 @@
         "id": 100,
         "priority": 1,
         "condition": {
-            "domains": ["www.amazon.co.jp"],
-            "regexFilter": "/s\\?(.*&)?k=",
+            "regexFilter": "^https?://www\\.amazon\\.co\\.jp/s\\?([^#]*&)?k=",
             "resourceTypes": ["main_frame"]
         },
         "action": {
@@ -25,10 +24,9 @@
     },
     {
         "id": 101,
-        "priority": 2,
+        "priority": 4,
         "condition": {
-            "domains": ["www.amazon.co.jp"],
-            "regexFilter": "/s\\?(.*&)?i=bazaar",
+            "regexFilter": "^https?://www\\.amazon\\.co\\.jp/s\\?([^#]*&)?i=bazaar(&|$)",
             "resourceTypes": ["main_frame"]
         },
         "action": {
